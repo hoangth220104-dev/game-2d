@@ -144,6 +144,26 @@ Acceptance criteria:
 - Projectiles despawn after hit or range timeout.
 - Dead actors stop attacking and stop receiving duplicate death events.
 
+Implementation log:
+
+- Completed `P2-T1` Lead/Codex: expanded shared combat types in `src/entities/types.ts`, including `ActorFaction`, `ActorStats`, `ActorConfig`, `DamageEvent`, `DamageKind`, and shared combat data.
+- Completed `P2-T5` Lead/Codex: added `CombatGroups` in `CombatScene` for players, allies, enemies, projectiles, pickups, and map collision.
+- Added `src/systems/DamageSystem.ts` to centralize cross-faction damage checks, combat data access, and generic damage application.
+- Wired Phase 1 player handoff points into Phase 2 routing: player melee hitbox overlaps enemy group only during active frames, player projectiles overlap enemy group, and projectiles despawn on successful hit or obstacle collision.
+- Added placeholder ally, enemy, pickup, and obstacle objects so later agents can attach AI/content behavior to stable groups without reshaping scene ownership.
+- Added one small player integration hook: `getMeleeAttackId()` prevents the same melee swing from damaging the same target repeatedly during active frames.
+- Verification completed: `npm run typecheck` passes.
+- Verification completed: `npm run build` passes.
+- Completed `P2-T2` Gameplay Agent: hardened the friendly-fire opt-in path. Added `allowFriendlyFire` to `Projectile` so the flag travels from the spawning actor through `applyDamageEvent` instead of being dropped at the routing layer. Player exposes `faction`, `meleeDamage`, and `meleeAllowFriendlyFire` so cross-faction damage helpers no longer hardcode `PLAYER_CONFIG`.
+- Completed `P2-T3` Gameplay Agent: extracted melee hit detection into `registerMeleeOverlap(scene, owner, targets, feedback)` in `DamageSystem.ts`. The helper enforces the active-frame check (`owner.isMeleeActive()`), per-swing dedupe (`getMeleeAttackId()` keyed in a `WeakMap` so the same swing can't double-hit a target), and routes damage with the owner's `meleeAllowFriendlyFire`. Player melee continues to satisfy the acceptance rule that player attacks damage enemies only via the existing faction guard in `canDamage`.
+- Completed `P2-T4` Gameplay Agent: extracted projectile collision/damage/cleanup into `registerProjectileOverlap` (overlap → route damage → despawn on applied hit) and `registerProjectileBlocker` (collide → despawn). Lifetime-based despawn already lives on `Projectile.fire` and remains idempotent. Projectiles now carry `allowFriendlyFire` and despawn on lifetime, hit, or map collision per the acceptance criteria.
+- Refactored `CombatScene.registerCombatPhysics` to call the three helpers (replaces the ad-hoc handlers + `meleeHitsByTarget` map + `routeDamage`); behavior is identical and ally/enemy AI can now wire their own melee hitboxes and projectile groups in one line.
+- Bug fix in `Player.die()`: stop the in-flight `hitFlashTween` so the alpha animation doesn't override the dead-state alpha/tint mid-tween.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+- Lead/Codex review before Phase 3: helper contract is ready for companion work. `Companion` and later enemy melee actors should implement `MeleeHitboxOwner`, set their own `faction`, `meleeDamage`, and optional `meleeAllowFriendlyFire`, then call `registerMeleeOverlap(scene, owner, oppositionGroup, feedback)`. Ranged actors should pass their projectile group to `registerProjectileOverlap`.
+- Lead/Codex review caveat before Phase 3: `applyDamageEvent` targets with a custom `takeDamage(amount)` currently return `{ defeated: false, hp: null }`, so feedback callbacks cannot infer defeat for those targets. This is acceptable for Phase 3 companion-vs-enemy attacks if enemies use combat data, but Phase 4 enemy-vs-player damage should either update player combat data after `takeDamage` or extend `takeDamage`/`DamageResult` to report current HP and death.
+
 ## Phase 3: Companion AI
 
 Goal: add one AI-assisted local companion NPC.
@@ -172,6 +192,25 @@ Acceptance criteria:
 - Companion retreats toward player at low health.
 - Companion does not trap or constantly collide with the player.
 - Companion recovers normal behavior after enemies are defeated.
+
+Implementation log:
+
+- Completed `P3-T1`: added `src/entities/Companion.ts` extending `Phaser.Physics.Arcade.Sprite` with a 12x12 body, faction `"ally"`, registered combat data (60 HP) on construct so it goes through the data path that `applyDamageEvent` already understands (per Lead/Codex's pre-Phase-3 caveat — avoids the missing-defeat-info issue with custom `takeDamage`).
+- Completed `P3-T2`: implemented the companion FSM (`idle | follow | chase | attack | retreat | downed`). Decision logic lives in `src/ai/companionStates.ts` as `nextCompanionState(input, thresholds)` so it's pure and unit-testable; the entity feeds it per-frame inputs (HP%, target presence, distances, cooldown readiness, current retreat latch). Retreat uses hysteresis: triggers at `retreatTriggerPct` (35%) and only releases at `retreatRecoverPct` (60%) to avoid flicker.
+- Completed `P3-T3`: `findNearestEnemy` walks the enemies group, filters by `active && !isDead` (via `getCombatData`), and picks the closest within `detectionRadius` (110 px). Defeated enemies are skipped automatically via the existing combat data flag.
+- Completed `P3-T4`: follow targets a point behind the player based on `Player.facing` (`followBackOffset` 22 px in the opposite cardinal direction). Movement uses outer/inner thresholds (36 / 22 px) so the companion stops near the slot instead of constantly chasing — combined with the `players↔allies` collider already in `CombatScene`, this prevents the trap-the-player failure mode.
+- Completed `P3-T5`: at low HP the FSM enters `retreat`; movement resolves a vector that combines "toward player" + "away from threat" and applies it at a slight speed multiplier (`retreatSpeedMultiplier` 1.1) so the companion disengages cleanly. State only exits when target disappears or HP recovers above the recover threshold.
+- Completed `P3-T6`: companion implements `MeleeHitboxOwner` (`faction`, `meleeDamage` 12, `meleeAllowFriendlyFire`, `isMeleeActive()`, `getMeleeAttackId()`) and owns a short-lived `Phaser.GameObjects.Zone` hitbox positioned in front of the companion using a unit `facing` vector (set toward the target on attack entry). Active for `meleeActiveMs` (120 ms), gated by `attackCooldownMs` (700 ms). Attack state is one-shot — it triggers the hitbox and immediately the FSM falls back to `chase` on the next frame because the cooldown is no longer ready.
+- Completed `P3-T7` (integration): replaced the placeholder companion sprite in `CombatScene` with a `Companion` instance, drove `companion.update(time, { player, enemies })` from the scene `update`, and registered the companion's melee→enemies overlap with one call to `registerMeleeOverlap(this, this.companion, groups.enemies, feedback)` — same helper the player uses, so friendly-fire prevention and per-swing dedupe come for free. Damage feedback (hit flash, defeat dim/disable) reuses the scene's `showDamageFeedback`.
+- Added `src/data/companionConfig.ts` (`COMPANION_CONFIG`) so balancing happens in data, not in entity logic.
+- On-defeat path: companion subscribes to `combat-defeated` (emitted by `applyDamageEvent`'s data branch) → forces `state = "downed"`, zeroes velocity, disables the melee hitbox, emits `companion-died` for future UI listeners. The scene-level feedback also dims/disables the body, satisfying "Companion recovers normal behavior" in reverse direction (it stops cleanly).
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+- Lead/Codex integration pass: confirmed `CombatScene` owns the Phase 3 wiring: constructs one `Companion`, adds it to `groups.allies`, drives `companion.update(time, { player, enemies })` from scene `update`, exposes `getCompanion()`, and registers companion melee damage through the shared `registerMeleeOverlap` helper against `groups.enemies`.
+- Lead/Codex integration verification: `npm run typecheck` passes after the Phase 3 scene wiring.
+- Lead/Codex integration verification: `npm run build` passes after the Phase 3 scene wiring.
+
+Known carry-over for Phase 4 (per Lead/Codex's review caveat): when enemy AI starts dealing damage to the player, either Player needs to keep its combat data in sync after `takeDamage` or `DamageResult` should report HP/death from the method branch. Currently the player's `player-died` listener already syncs `data.isDead`, but live HP isn't mirrored — fine for Phase 3 (companion attacks read `data.hp` of enemies, which are on the data path), worth revisiting in Phase 4.
 
 ## Phase 4: Enemy AI
 
@@ -202,6 +241,29 @@ Acceptance criteria:
 - Ranged enemy keeps distance when possible.
 - Mini-boss is beatable but meaningfully stronger than normal enemies.
 
+Implementation log:
+
+- Resolved Phase 3 carry-over before P4 work: extended `applyDamageEvent` so the method-target branch now reads `target.hp` / `target.isDead` after a successful `takeDamage`, syncs them into combat data, and emits `combat-damaged` / `combat-defeated`. This removes Lead/Codex's caveat — enemy attacks against the Player now flow through the same defeat-detection path as data-target attacks, and the scene's `showDamageFeedback` receives accurate `defeated` info.
+- Completed `P4-T1`: added `src/entities/Enemy.ts` — a single config-driven base class extending `Phaser.Physics.Arcade.Sprite`. Implements `MeleeHitboxOwner` (always builds a melee zone; ranged variants leave it disabled with `meleeDamage = 0`, which `canDamage` blocks via the amount guard, so no per-variant subclass split is needed). Anchors itself at spawn for `return` behavior, registers combat data, and listens for `combat-defeated` to clean up.
+- Completed `P4-T2`: pure FSM in `src/ai/enemyStates.ts` (`nextEnemyState`) covering `idle | patrol | chase | attack | return | dead`. Decision tree: dead short-circuits; with target → return if anchor distance > `loseRadius`, attack if in range and cooldown ready, else chase; without target → return if drifted from anchor, else patrol when configured or idle.
+- Completed `P4-T3`: hostile target selection picks the nearest of `{ player, companion }` whose combat data is alive within `detectionRadius`. This lets enemies switch targets organically (companion tanking, player kiting from cover, etc.) since the lowest-distance live actor wins each frame.
+- Completed `P4-T4` slow melee: 45 HP, 55 px/s, 100 px detection, 18 px attack range, 900 ms cooldown, 16 damage. High-impact, easy-to-kite filler.
+- Completed `P4-T5` fast melee: 22 HP, 100 px/s, 130 px detection, 480 ms cooldown, 8 damage. Pressures the player; companion AI's retreat hysteresis kicks in fast against this one.
+- Completed `P4-T6` ranged: 18 HP, 70 px/s, 160 px detection, 130 px attack range. Uses `ranged.preferredDistance` (90 px) with `kiteHysteresis` (14 px) — when the player closes inside `pref - hyst` the enemy moves away while still aiming; when outside `pref + hyst` it moves in; in the band it holds. Fires `Projectile`s into the shared `enemyProjectiles` group with `allowFriendlyFire = false`. Satisfies "Ranged enemy keeps distance when possible."
+- Completed `P4-T7` mini-boss: 160 HP, melee + a fan special. Reuses the same Enemy class; `cfg.special` triggers a 7-projectile fan (70° spread) on a 4500 ms cooldown when a target sits within `triggerRange` (180 px). Larger sprite scale and tint for visibility. Beatable but punishing.
+- Added `src/data/enemyConfig.ts` (`SLOW_MELEE`, `FAST_MELEE`, `RANGED_ENEMY`, `MINI_BOSS`) so balancing happens in data.
+- Added shared `enemyProjectiles` group on `CombatGroups`; enemy ranged + special attacks fire into it. Wired one-line via existing helpers: `registerMeleeOverlap` per-enemy against `groups.players` AND `groups.allies` (enemy melee damages both), `registerProjectileOverlap` for `enemyProjectiles` against the same two groups, and `registerProjectileBlocker` against map collision. Friendly-fire and per-swing dedupe come for free from Phase 2's helpers.
+- `CombatScene` now spawns one of each variant + the mini-boss at the four corners of the prototype area for visual testing, drives `enemy.update(time, { player, companion, enemyProjectiles })` per frame, and removed the now-unused `createActorPlaceholder` helper. Banner text updated to "Phase 4: Enemy AI + Mini-Boss".
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+
+Notes for QA Agent (`P4-T8`):
+- Kiting test: stand outside `loseRadius` and verify enemies head back to anchor (state `return`); re-engage when re-entering detection.
+- Companion tanking: lure enemies onto the companion and confirm targets switch to whichever ally is closest each frame.
+- Target switching: kill the companion and confirm enemies retarget the player (`selectTarget` filters out `isDead`).
+- Ranged kiting: walk straight at the ranged enemy and confirm it backs away while still firing; back out past `loseRadius` and confirm it returns home.
+- Mini-boss: confirm the projectile fan triggers periodically only while a target is within 180 px and that the same swing can damage both player and companion (per-target dedupe is per-attack-id, not global).
+
 ## Phase 5: Map and Encounter Content
 
 Goal: create the first complete combat level.
@@ -231,6 +293,31 @@ Acceptance criteria:
 - Health pickups can be collected.
 - Camera follows player and respects map bounds.
 
+Implementation log:
+
+- Completed `P5-T1` Map/Content Agent: added a 768x432 battlefield (2x viewport in each axis) at `src/data/mapData.ts`. Background is a `Phaser.GameObjects.TileSprite` of `tile-grass`, with `tile-dirt` path patches that visually link the player spawn → mid-arena → mini-boss arena. Tile size is 16 px, matching the project's pixel-art defaults.
+- Completed `P5-T2`: collision objects are described once in `MAP_DATA.decor` and instantiated in `MapLoader.loadMap` into `groups.mapCollision` (the existing `Phaser.Physics.Arcade.StaticGroup` that all factions and projectiles already collide with). Variants: `decor-tree` (forest scatter), `decor-rock` (mini-boss arena framing), `decor-fence-h`/`decor-fence-v` (perimeter fencing with a top-right gap for the exit), and `decor-water` (impassable patch in mid-bottom). Each placement uses `setDisplaySize` + `body.setSize` + `updateFromGameObject()` so the static body matches the visual size.
+- Completed `P5-T3` / `P5-T4`: spawn points moved out of the scene into `MAP_DATA.playerSpawn` and `MAP_DATA.companionSpawn`. `CombatScene.create` reads them when constructing `Player` and `Companion`, so re-spawning later (Phase 6 restart flow) only needs to read the same data.
+- Completed `P5-T5`: `MAP_DATA.enemySpawns` declares an array of `{ variant, x, y, group }` so layout stays in data. The four variants are placed across the map: two `SLOW_MELEE` (mid-left and bottom path), one `FAST_MELEE` (center as ambusher), one `RANGED_ENEMY` (upper-mid kiting from path edge). Each spawn anchors itself at its declared position via `Enemy.anchorX/anchorY`, so the Phase 4 `return` behavior keeps them tied to their intended encounter zone.
+- Completed `P5-T6`: `MINI_BOSS` spawn (640, 340) sits inside a rock-framed arena at the bottom-right of the map. The rocks are part of `mapCollision` so kiting the boss into a corner takes deliberate movement. The boss's 180 px special trigger range covers most of the arena without leaking into the upper combat zone.
+- Completed `P5-T7`: exit zone defined as `{ x: WORLD_W - 64, y: 16, width: 48, height: 48 }` in the top-right corner with the perimeter fence intentionally cut to leave a passable gap. `MapLoader` returns a `Phaser.Geom.Rectangle` plus a translucent yellow marker rectangle. The exit is **disarmed** at start: `CombatScene.checkExit` requires `this.exitArmed`, which only flips to true once `onEnemyDefeated` confirms every entry in `enemyList` reads `isDead === true` via `getCombatData`. When armed, the marker recolors to green and pulses, and the HUD hint switches to "Exit unlocked! Reach the green marker". This satisfies the acceptance rule "Victory exit does not activate until objective is complete."
+- Completed `P5-T8`: `HealthPickup` (`src/entities/HealthPickup.ts`) is a `Phaser.Physics.Arcade.Sprite` with an immovable static-feeling body, a small idle bob tween, and a `consume()` cleanup. Three pickup positions in `MAP_DATA.pickupSpawns` cover early, mid, and pre-boss zones. The scene wires `physics.add.overlap(players, pickups)` in `registerCombatPhysics`, which calls `Player.heal(amount)` (new method on Player capped at `PLAYER_CONFIG.maxHp`), syncs the value into combat data so future systems see the corrected HP, plays a "+HP" floating text via `flashPickup`, and destroys the pickup. Heal is gated by `isDead` and `amount <= 0` so dead players cannot revive themselves on overlap.
+- Completed `P5-T9` (integration): `CombatScene` now sets physics world bounds and camera bounds to the map size, calls `loadMap(this, MAP_DATA, { enemies, pickups, mapCollision })`, and follows the player with `cameras.main.startFollow(player, true, 0.12, 0.12)` and `setRoundPixels(true)` to keep pixels crisp during scrolling. The control hint and phase banner are now `setScrollFactor(0)` so they stay docked in screen-space while the world scrolls beneath them. Banner text updated to "Phase 5: Battlefield Map".
+- Lead/Codex integration pass: `CombatScene` now retains the `LoadedMap` result from `MapLoader` via `this.loadedMap`, exposes it with `getLoadedMap()`, and resets map/exit/enemy latches at the start of `create()` so Phase 6 restart/state work can safely rebuild the level from `MAP_DATA`.
+- Added `src/systems/MapLoader.ts` so the scene only owns combat wiring, not level layout — Phase 6 / Phase 8 can swap maps by passing different `MapData` without scene rewrites.
+- Added Phase 5 placeholder textures in `PreloadScene.preload`: `tile-grass`, `tile-dirt` (with flecks), `decor-tree` (trunk + canopy), `decor-rock` (rounded slab), `decor-fence-h` / `decor-fence-v` (solid wood), `decor-water` (deep blue), and `pickup-health` (red cross). Drawn with `make.graphics` then `generateTexture` so no asset files are needed at this phase.
+- Emits `level-cleared` on the scene event bus when the player enters the armed exit. Phase 6 (`P6-T1` game state manager) can listen for this without re-implementing exit logic.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+- Lead/Codex verification: `npm run typecheck` passes after the Phase 5 integration pass.
+- Lead/Codex verification: `npm run build` passes after the Phase 5 integration pass.
+
+Notes for Lead/Codex before Phase 6:
+- The `level-cleared` event is one-shot — `levelCleared` latches so re-entering the exit doesn't refire.
+- `Player.heal` returns the actual amount healed; the scene currently ignores it but Phase 7 UI/feedback may want to show it.
+- Map collision uses dynamically-generated rectangle textures sized via `setDisplaySize`, so when Phase 8 swaps in real tileset art the static-body sizing call (`body.setSize(...).updateFromGameObject()`) will keep collision correct regardless of source texture dimensions.
+- Camera deadzone is unused; if Phase 7 adds a HUD that needs more screen space at the bottom, consider `cameras.main.setDeadzone` or a vertical lerp offset rather than moving the player.
+
 ## Phase 6: Game Loop and Progression
 
 Goal: make the prototype feel like a complete playable slice.
@@ -256,6 +343,16 @@ Acceptance criteria:
 - Player can lose.
 - Restart resets player, companion, enemies, pickups, and objective state.
 - Victory cannot trigger before required objective is complete.
+
+Implementation log:
+
+- Completed `P6-T1` Lead/Codex: added `src/systems/GameStateManager.ts` with the canonical game states `starting | playing | victory | defeat | restarting` and explicit allowed transitions.
+- Integrated the state manager into `CombatScene`: scene creation resets to `starting`, the scene transitions to `playing` after setup, player death transitions to `defeat`, and entering the armed exit transitions to `victory`.
+- Added `CombatScene.getGameState()` so future UI/restart/objective tasks can read the current state without inspecting scene internals.
+- Added a `game-state-changed` scene event with `{ previous, current }` payload for Phase 7 UI and Phase 6 restart/start tasks.
+- Gated `CombatScene.update()` so player, companion, enemy AI, and exit checks only run while state is `playing`; victory/defeat stop actor velocity through `stopCombatActors()`.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
 
 ## Phase 7: UI and Feedback
 

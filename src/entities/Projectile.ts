@@ -9,11 +9,13 @@ export interface ProjectileSpawnOptions {
   damage: number;
   faction: ActorFaction;
   lifetimeMs: number;
+  allowFriendlyFire?: boolean;
 }
 
 export class Projectile extends Phaser.Physics.Arcade.Sprite {
   damage = 0;
   faction: ActorFaction = "player";
+  allowFriendlyFire = false;
   private lifetimeTimer?: Phaser.Time.TimerEvent;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
@@ -23,6 +25,7 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
   fire(options: ProjectileSpawnOptions): void {
     this.damage = options.damage;
     this.faction = options.faction;
+    this.allowFriendlyFire = options.allowFriendlyFire ?? false;
 
     this.enableBody(true, options.x, options.y, true, true);
     this.setVelocity(options.velocityX, options.velocityY);

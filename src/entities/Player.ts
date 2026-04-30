@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { FACING_VECTORS, PLAYER_CONFIG, type Facing } from "../data/playerConfig";
 import { Projectile } from "./Projectile";
+import type { ActorFaction } from "./types";
 
 type KeyMap = {
   up: Phaser.Input.Keyboard.Key;
@@ -20,6 +21,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   facing: Facing = "down";
   hp: number = PLAYER_CONFIG.maxHp;
   isDead = false;
+  readonly faction: ActorFaction = "player";
+  readonly meleeDamage: number = PLAYER_CONFIG.meleeDamage;
+  readonly meleeAllowFriendlyFire = false;
 
   readonly projectiles: Phaser.Physics.Arcade.Group;
   readonly meleeHitbox: Phaser.GameObjects.Zone;
@@ -33,6 +37,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private invulnerableUntil = 0;
   private meleeReadyAt = 0;
   private meleeActiveUntil = 0;
+  private meleeAttackId = 0;
   private rangedReadyAt = 0;
 
   private hitFlashTween?: Phaser.Tweens.Tween;
@@ -160,6 +165,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.meleeReadyAt = time + PLAYER_CONFIG.meleeCooldownMs;
     this.meleeActiveUntil = time + PLAYER_CONFIG.meleeActiveMs;
+    this.meleeAttackId += 1;
 
     const meleeBody = this.meleeHitbox.body as Phaser.Physics.Arcade.Body;
     meleeBody.setEnable(true);
@@ -213,6 +219,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return true;
   }
 
+  heal(amount: number): number {
+    if (this.isDead || amount <= 0) return 0;
+    const before = this.hp;
+    this.hp = Math.min(PLAYER_CONFIG.maxHp, this.hp + amount);
+    return this.hp - before;
+  }
+
   takeDamage(amount: number): boolean {
     if (this.isDead) return false;
     const now = this.scene.time.now;
@@ -244,7 +257,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   private die(): void {
     this.isDead = true;
+    this.hitFlashTween?.stop();
+    this.hitFlashTween = undefined;
     this.setVelocity(0, 0);
+    this.clearTint();
     this.setTint(0x444444);
     this.setAlpha(0.5);
     const meleeBody = this.meleeHitbox.body as Phaser.Physics.Arcade.Body;
@@ -255,5 +271,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   isMeleeActive(): boolean {
     return this.scene.time.now < this.meleeActiveUntil;
+  }
+
+  getMeleeAttackId(): number {
+    return this.meleeAttackId;
   }
 }
