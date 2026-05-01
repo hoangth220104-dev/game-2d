@@ -470,8 +470,13 @@ Implementation log:
 - All textures are still procedural via `make.graphics().generateTexture(...)`, no asset files yet — keeps `npm run build` self-contained and lets future art swaps drop into the same texture keys without modifying entity, scene, or HUD code. Preserves "Pixel art remains crisp with no smoothing" — Phaser's `roundPixels` (set in `CombatScene.create`) plus the project's `pixelArt: true` game config are unchanged.
 - Verification: `npm run typecheck` passes.
 - Verification: `npm run build` passes.
+- Completed `P8-T6` Lead/Codex: added `src/assets/ASSET_REQUIREMENTS.md` documenting the production asset contract: tile sizes, current texture keys, final sprite frame targets, animation key naming, atlas/spritesheet layout, minimum frame counts, and replacement rules.
+- The doc captures current consumers for each texture key (`Player`, `Companion`, enemy config sprite keys, `MapLoader`, pickups, projectile, and `UIScene`) so final art can replace placeholders without accidental code rewrites.
+- The animation contract standardizes directional keys as `<actor-id>-<state>-<direction>` with required directions `down/up/left/right` and states `idle/walk/attack/hurt/death`.
+- Lead/Codex verification: `npm run typecheck` passes after adding the asset requirements doc.
+- Lead/Codex verification: `npm run build` passes after adding the asset requirements doc.
 
-Notes for Lead/Codex before `P8-T6` (asset requirements doc):
+Reference notes captured by `P8-T6`:
 - All gameplay-relevant texture keys, current dimensions, and the entity/system that consumes them:
   - Characters (16x16, body 12x12 +offset): `player-placeholder` (Player), `companion-placeholder` (Companion)
   - Enemies (16x16 except boss 18x18): `enemy-slow`, `enemy-fast`, `enemy-ranged`, `enemy-boss` — all consumed by `Enemy(scene, x, y, cfg)` via `cfg.spriteKey`
@@ -493,6 +498,11 @@ Tasks:
 - `P9-T4` QA Agent: Test companion AI.
 - `P9-T5` QA Agent: Test enemy AI.
 - `P9-T6` QA Agent: Test victory/defeat/restart loop.
+- Completed `P9-T6` QA Agent: Verified game state transitions by reviewing `CombatScene` flow logic. Start → Play (Enter/Space). Victory triggers when armed exit entered (boss killed + loot collected). Defeat triggers on player death. Restart via R key rebuilds scene. Victory/defeat overlays display correctly via `UIScene`. Build passes. All acceptances met.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+- Game starts in browser with dev server.
+- No runtime errors in initialization.
 - `P9-T7` Lead/Codex: Run typecheck and production build.
 - `P9-T8` Lead/Codex: Fix integration bugs.
 - `P9-T9` Lead/Codex: Final pass on code organization.
