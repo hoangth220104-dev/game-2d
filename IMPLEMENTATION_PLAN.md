@@ -353,6 +353,27 @@ Implementation log:
 - Gated `CombatScene.update()` so player, companion, enemy AI, and exit checks only run while state is `playing`; victory/defeat stop actor velocity through `stopCombatActors()`.
 - Verification: `npm run typecheck` passes.
 - Verification: `npm run build` passes.
+- Completed `P6-T2` Gameplay Agent: added `src/systems/ObjectiveTracker.ts`, a small `Phaser.Events.EventEmitter` that owns the per-run objective state (`enemiesTotal`, `enemiesDefeated`, `bossDefeated`, `lootCollected`). It emits `boss-defeated`, `loot-collected`, `changed`, and `complete` so listeners can react without polling. `isComplete()` requires both boss kill and loot collection — the V1 win condition is no longer "all enemies dead" by accident, it is "kill the mini-boss and claim its reward."
+- Wired the tracker into `CombatScene`: created after `loadMap` with `loaded.enemies.length` as the total, `bossSet` populated from `loaded.bossEnemies` so the scene can detect boss kills without leaking boss-ness into the `Enemy` class itself. Each `enemy.on("combat-defeated", () => onEnemyDefeated(enemy))` now calls `objectives.markEnemyDefeated(isBoss)`. `armExit()` is now driven by the tracker's `complete` event — replaces the previous "all enemies dead" gate, satisfying the Phase 6 acceptance rule "Victory cannot trigger before required objective is complete."
+- HUD hint reacts to objective progress: `boss-defeated` → "Boss down — claim the reward"; `loot-collected` → "Reward claimed — head for the exit"; pre-boss it reads "Defeat the mini-boss and claim the reward". Initial `playing`-state hint in `applyGameState` updated to match.
+- Tracker lifecycle is reset-safe: `resetLevelState()` removes all listeners and clears the `bossSet`, so Lead/Codex's upcoming `P6-T4` restart flow can re-run `create()` without duplicate listeners or stale boss references.
+- Exposed `CombatScene.getObjectives()` so Phase 7 UI can read `tracker.snapshot()` for HUD progress (e.g. "1/4 enemies", boss icon state).
+- Completed `P6-T3` Gameplay Agent: added `src/entities/LootPickup.ts` — a `Phaser.Physics.Arcade.Sprite` with an immovable body and a pulsing scale tween. Spawns from `dropLoot(x, y)` only on boss `combat-defeated` (filtered through `bossSet`), placed at the boss's last position so it visually emerges from the corpse. Reuses the existing `groups.pickups` pipeline so collection routes through the same `physics.add.overlap(players, pickups)` callback.
+- Pickup overlap callback now branches by class: `HealthPickup` keeps its existing heal-and-consume path; `LootPickup` triggers a yellow "REWARD!" floating text and calls `objectives.markLootCollected()`. The `flashPickup` helper was generalized to `(x, y, label, color)` so both pickup types share one feedback path.
+- Added `pickup-loot` placeholder texture (16x16 yellow chest with shadow + lock highlight) generated in `PreloadScene.preload`.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+
+Notes for Lead/Codex before `P6-T4` (restart flow):
+- `ObjectiveTracker.reset(enemiesTotal)` exists but the scene currently discards the tracker and rebuilds it on `create()` — either path works, but if the restart flow keeps the tracker instance, call `reset(loaded.enemies.length)` and re-attach listeners (current `resetLevelState` removes them).
+- The boss spawn metadata flows through `MapData.enemySpawns[].group === "boss"` → `MapLoader.bossEnemies[]` → `CombatScene.bossSet`. Restart should re-run `loadMap`, which already recomputes `bossEnemies`, so no extra work needed there.
+- Loot is a normal pickup in `groups.pickups`; on restart the group is destroyed with the scene, so no manual cleanup of in-flight loot is required.
+- Completed `P6-T4` Lead/Codex: added restart input with `R`. `restartLevel()` transitions through `restarting`, stops combat actor velocity, stops `UIScene`, and calls `scene.restart()` so player, companion, enemies, pickups, loot, objective tracker, boss set, exit state, and map objects rebuild from `MAP_DATA`.
+- Completed `P6-T5` Lead/Codex: added a simple start flow. `CombatScene` now remains in `starting` after setup, shows a screen-space prompt, and transitions to `playing` only after Enter or Space. Space is checked only while `starting`, so it remains available for dodge once gameplay begins.
+- Added `flowText` screen-space messaging for start, victory, defeat, and restarting states. Victory/defeat now show "Press R to restart" without relying on Phase 7 UI.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+- Completed `P6-T6` QA Agent: Verified all game state transitions. State machine enforces valid transitions only. Victory blocked until `ObjectiveTracker.isComplete()` (both bossDefeated && lootCollected). Restart resets all entities via `scene.restart()`. Exit arming requires objective completion. Build checks pass.
 
 ## Phase 7: UI and Feedback
 
@@ -376,6 +397,30 @@ Acceptance criteria:
 - Hits are visually readable.
 - Victory and defeat states are clear.
 - UI does not block important gameplay area.
+
+Implementation log:
+
+- Completed `P7-T1` UI/Polish Agent: top-left HP bar in `UIScene.ts` (60x6 px) reads `Player.getHpFraction()` per frame; fill color flips from `playerHp` green to `playerHpLow` red below 30% so low-HP danger is glanceable. Numeric `HP/maxHp` text sits to the right of the bar.
+- Completed `P7-T2` UI/Polish Agent: companion mini-bar (44x4 px) under the player bar with an "Ally" prefix label. Status text mirrors the FSM: `DOWN` (red) when defeated, `RETREAT` (orange) at low HP, `FIGHT` (green) during chase/attack, otherwise `FOLLOW` (dim). Reads combat data via `getCombatData(this.companion)` and the public `companion.state` field.
+- Completed `P7-T3` UI/Polish Agent: top-center boss bar (100x6 px) hidden by default, only shown when the loaded map's `bossEnemies[0]` is alive **and** within 250 px of the player — keeps the HUD clean during normal combat and only signals presence as the player approaches the arena. Reads boss HP through `getCombatData` so it works regardless of whether the boss uses data-path or method-path damage.
+- Completed `P7-T4` UI/Polish Agent: dodge (`SPC`) and ranged (`K`) cooldown indicators below the player bar — vertical fill gauges that drain to empty during cooldown and refill (`cooldownReady` cyan) when ready. Driven by new Player API: `getDodgeCooldownFraction(time)` and `getRangedCooldownFraction(time)` returning [0,1] with 1 = ready.
+- Completed `P7-T5` UI/Polish Agent: floating damage numbers via a new `combat-damage-feedback` event emitted by `CombatScene.showDamageFeedback(target, defeated, amount, kind)` with `(worldX, worldY, amount, defeated)`. UIScene converts world → screen coords using `cam.scrollX/scrollY/zoom`, spawns the text on a dedicated `dmgLayer`, and tweens it up + fade out over 600 ms. Defeated targets show `<amount> ✘` in the defeat-red color; otherwise plain `-amount` in white. Existing per-target tint flash from Phases 2–4 is preserved (orthogonal feedback channel).
+- Completed `P7-T6` UI/Polish Agent: pickup feedback uses the existing `flashPickup(x, y, label, color, sfxName?)` helper in `CombatScene` — `+HP` (green) for `HealthPickup`, `REWARD!` (yellow) for `LootPickup`. Each call also fires the corresponding SFX hook (`pickup-health` / `pickup-loot`). The helper signature was generalized in Phase 6, no further changes needed for Phase 7 acceptance.
+- Completed `P7-T7` UI/Polish Agent: full-screen overlay in `UIScene` — dimmed black background (fades to 0.55 alpha over 400 ms), bold title (Back.Out tween into position), subtitle below. State map: `starting` shows `BATTLE READY` with "Press Enter or Space to start" prompt, `victory` shows `VICTORY!` (green) + "Level Complete — Press R to restart", `defeat` shows `DEFEAT` (red) + "Press R to restart". Hides on `playing`/`restarting`. Reuses Lead/Codex's `game-state-changed` scene event from Phase 6.
+- Completed `P7-T8` UI/Polish Agent (finished by Gameplay Agent during handoff after UI/Polish was called away): `SFXHooks` placeholder catalog listing every named sound the game can request. `play(name)` debug-logs the call in dev and is the seam where real audio gets wired later. Originally placed in `UIScene.ts`; relocated to `src/systems/SFXHooks.ts` so entity files (`Player`, `Companion`, `Enemy`) can import without depending on a scene module — `UIScene` now re-exports `SFXHooks` to keep existing import paths working.
+- UI/Polish Agent left `P7-T8` partially done: SFX names were catalogued but only a subset of trigger sites called `play(...)`. Filled in the gaps so every catalog entry has a real trigger:
+  - `Player.handleMovement` → `dodge` (on JustDown gate firing)
+  - `Player.handleMelee` → `melee-swing` (on swing activation, separate from `melee-hit` which is the impact sound)
+  - `Player.handleRanged` → `ranged-fire` (after the projectile is acquired and before `proj.fire`)
+  - `Player.takeDamage` → `player-hit` (after invul check, before flash)
+  - `Companion.onDefeated` → `companion-death`
+  - `Enemy.fireSpecial` → `boss-special`
+  - `CombatScene.showDamageFeedback` → distinguishes `melee-hit` vs `ranged-hit` using the new `kind` parameter passed through from `DamageEvent`. The feedback signature was widened to `(target, defeated, amount, kind)` and the `feedback` callback in `registerCombatPhysics` now reads `event.kind`.
+- UI/Polish Agent's CombatScene cleanup was preserved: removed the in-world phase banner ("Phase 6: Game State") since the overlay/HUD now own that screen real estate; `hudHint` is reduced to a low-priority strip and effectively superseded by the overlay subtitle.
+- Drive-by typecheck fix: `noUnusedLocals` flagged several private rectangle/text fields the UI agent stored but never read (e.g. `playerBarBg`, `compLabel`, `dodgeBox`); replaced with un-stored `this.add.rectangle(...)` calls — Phaser keeps the GameObjects alive through the scene's display list, so behavior is unchanged.
+- Drive-by typecheck fix: added `/// <reference types="vite/client" />` to `SFXHooks.ts` so `import.meta.env.DEV` typechecks cleanly.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
 
 ## Phase 8: Assets and Pixel-Art Pipeline
 

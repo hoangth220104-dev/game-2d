@@ -5,10 +5,12 @@ import { PLAYER_CONFIG } from "../data/playerConfig";
 import { Companion } from "../entities/Companion";
 import { Enemy } from "../entities/Enemy";
 import { HealthPickup } from "../entities/HealthPickup";
+import { LootPickup } from "../entities/LootPickup";
 import { Player } from "../entities/Player";
 import { Projectile } from "../entities/Projectile";
 import { GameStateManager, type GameState, type GameStateChange } from "../systems/GameStateManager";
 import { loadMap, type LoadedMap } from "../systems/MapLoader";
+import { ObjectiveTracker } from "../systems/ObjectiveTracker";
 import {
   getCombatData,
   registerMeleeOverlap,
@@ -16,6 +18,7 @@ import {
   registerProjectileOverlap,
   setCombatData
 } from "../systems/DamageSystem";
+import { SFXHooks } from "../systems/SFXHooks";
 
 export interface CombatGroups {
   players: Phaser.Physics.Arcade.Group;
@@ -39,6 +42,11 @@ export class CombatScene extends Phaser.Scene {
   private levelCleared = false;
   private hudHint?: Phaser.GameObjects.Text;
   private readonly gameState = new GameStateManager();
+  private objectives?: ObjectiveTracker;
+  private readonly bossSet = new Set<Enemy>();
+  private startKey?: Phaser.Input.Keyboard.Key;
+  private startAltKey?: Phaser.Input.Keyboard.Key;
+  private restartKey?: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super("CombatScene");
@@ -86,9 +94,21 @@ export class CombatScene extends Phaser.Scene {
     this.enemyList = loaded.enemies;
     this.exitRect = loaded.exitRect;
     this.exitMarker = loaded.exitMarker;
+    this.bossSet.clear();
+    for (const boss of loaded.bossEnemies) this.bossSet.add(boss);
+
+    this.objectives = new ObjectiveTracker(this.enemyList.length);
+    this.objectives.on("boss-defeated", (snapshot: unknown) => {
+      void snapshot;
+      this.hudHint?.setText("Boss down — claim the reward");
+    });
+    this.objectives.on("loot-collected", () => {
+      this.hudHint?.setText("Reward claimed — head for the exit");
+    });
+    this.objectives.on("complete", () => this.armExit());
 
     for (const enemy of this.enemyList) {
-      enemy.on("combat-defeated", () => this.onEnemyDefeated());
+      enemy.on("combat-defeated", () => this.onEnemyDefeated(enemy));
     }
 
     this.combatGroups = {
@@ -107,30 +127,22 @@ export class CombatScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(true);
 
     this.hudHint = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT - 14, "Defeat all enemies, then reach the marked exit", {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 6, "", {
         color: "#f3ead1",
         fontFamily: "monospace",
-        fontSize: "8px"
+        fontSize: "7px"
       })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(100);
 
-    this.add
-      .text(GAME_WIDTH / 2, 12, "Phase 6: Game State", {
-        color: "#f3ead1",
-        fontFamily: "monospace",
-        fontSize: "10px"
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0)
-      .setDepth(100);
-
+    this.setupFlowInput();
     this.scene.launch("UIScene");
-    this.setGameState("playing");
+    this.applyGameState({ previous: "starting", current: "starting" });
   }
 
   update(time: number): void {
+    if (this.handleFlowInput()) return;
     if (!this.gameState.is("playing")) return;
 
     this.player?.update(time);
@@ -176,7 +188,18 @@ export class CombatScene extends Phaser.Scene {
     this.exitMarker = undefined;
     this.exitArmed = false;
     this.levelCleared = false;
+    this.hudHint = undefined;
     this.loadedMap = undefined;
+    this.startKey = undefined;
+    this.startAltKey = undefined;
+    this.restartKey = undefined;
+    this.bossSet.clear();
+    this.objectives?.removeAllListeners();
+    this.objectives = undefined;
+  }
+
+  getObjectives(): ObjectiveTracker | undefined {
+    return this.objectives;
   }
 
   private registerCombatPhysics(): void {
@@ -191,8 +214,11 @@ export class CombatScene extends Phaser.Scene {
     this.physics.add.collider(groups.players, groups.enemies);
     this.physics.add.collider(groups.allies, groups.enemies);
 
-    const feedback = (target: Phaser.GameObjects.GameObject, result: { defeated: boolean }) =>
-      this.showDamageFeedback(target, result.defeated);
+    const feedback = (
+      target: Phaser.GameObjects.GameObject,
+      result: { defeated: boolean; hp: number | null },
+      event: { amount: number; kind: "melee" | "projectile" | "contact" | "special" }
+    ) => this.showDamageFeedback(target, result.defeated, event.amount, event.kind);
 
     registerMeleeOverlap(this, player, groups.enemies, feedback);
     registerProjectileOverlap(this, player.projectiles, groups.enemies, feedback);
@@ -211,37 +237,54 @@ export class CombatScene extends Phaser.Scene {
     registerProjectileBlocker(this, groups.enemyProjectiles, groups.mapCollision);
 
     this.physics.add.overlap(groups.players, groups.pickups, (_p, pickupObject) => {
-      if (!(pickupObject instanceof HealthPickup) || !this.player) return;
-      const healed = this.player.heal(pickupObject.healAmount);
-      if (healed <= 0) return;
-      const data = getCombatData(this.player);
-      if (data) data.hp = this.player.hp;
-      this.flashPickup(pickupObject);
-      pickupObject.consume();
+      if (!this.player) return;
+      if (pickupObject instanceof HealthPickup) {
+        const healed = this.player.heal(pickupObject.healAmount);
+        if (healed <= 0) return;
+        const data = getCombatData(this.player);
+        if (data) data.hp = this.player.hp;
+        this.flashPickup(pickupObject.x, pickupObject.y, "+HP", "#7fffb2", "pickup-health");
+        pickupObject.consume();
+        return;
+      }
+      if (pickupObject instanceof LootPickup) {
+        this.flashPickup(pickupObject.x, pickupObject.y, "REWARD!", "#ffd23f", "pickup-loot");
+        pickupObject.consume();
+        this.objectives?.markLootCollected();
+      }
     });
   }
 
-  private showDamageFeedback(target: Phaser.GameObjects.GameObject, defeated: boolean): void {
+  private showDamageFeedback(
+    target: Phaser.GameObjects.GameObject,
+    defeated: boolean,
+    amount: number,
+    kind: "melee" | "projectile" | "contact" | "special"
+  ): void {
     if (!(target instanceof Phaser.Physics.Arcade.Sprite)) return;
+
+    this.events.emit("combat-damage-feedback", target.x, target.y, amount, defeated);
 
     if (defeated) {
       target.setVelocity(0, 0);
       target.setTint(0x3a3a3a);
       target.setAlpha(0.45);
       target.disableBody(true, false);
+      SFXHooks.play("enemy-death");
       return;
     }
 
     target.setTintFill(0xffffff);
+    SFXHooks.play(kind === "projectile" ? "ranged-hit" : "melee-hit");
     this.time.delayedCall(80, () => {
       if (target.active) target.clearTint();
     });
   }
 
-  private flashPickup(pickup: HealthPickup): void {
+  private flashPickup(x: number, y: number, label: string, color: string, sfxName?: string): void {
     const flash = this.add
-      .text(pickup.x, pickup.y - 8, "+HP", {
-        color: "#7fffb2",
+      .text(x, y - 8, label, {
+        color,
         fontFamily: "monospace",
         fontSize: "8px"
       })
@@ -253,15 +296,19 @@ export class CombatScene extends Phaser.Scene {
       duration: 500,
       onComplete: () => flash.destroy()
     });
+    if (sfxName) SFXHooks.play(sfxName);
   }
 
-  private onEnemyDefeated(): void {
-    if (this.exitArmed) return;
-    const remaining = this.enemyList.filter((e) => {
-      const d = getCombatData(e);
-      return d && !d.isDead;
-    });
-    if (remaining.length === 0) this.armExit();
+  private onEnemyDefeated(enemy: Enemy): void {
+    const isBoss = this.bossSet.has(enemy);
+    this.objectives?.markEnemyDefeated(isBoss);
+    if (isBoss) this.dropLoot(enemy.x, enemy.y);
+  }
+
+  private dropLoot(x: number, y: number): void {
+    if (!this.combatGroups) return;
+    const loot = new LootPickup(this, x, y);
+    this.combatGroups.pickups.add(loot);
   }
 
   private armExit(): void {
@@ -301,23 +348,64 @@ export class CombatScene extends Phaser.Scene {
   private applyGameState(change: GameStateChange): void {
     switch (change.current) {
       case "starting":
-        this.hudHint?.setText("Preparing battlefield...");
+        this.hudHint?.setText("");
         break;
       case "playing":
-        this.hudHint?.setText("Defeat all enemies, then reach the marked exit");
+        this.hudHint?.setText("Defeat the mini-boss and claim the reward");
         break;
       case "victory":
-        this.hudHint?.setText("Level cleared!");
+        this.hudHint?.setText("");
         this.stopCombatActors();
         break;
       case "defeat":
-        this.hudHint?.setText("Defeated");
+        this.hudHint?.setText("");
+        SFXHooks.play("player-death");
         this.stopCombatActors();
         break;
       case "restarting":
-        this.hudHint?.setText("Restarting...");
+        this.hudHint?.setText("");
         break;
     }
+  }
+
+  private setupFlowInput(): void {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) return;
+
+    this.startKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+    this.startAltKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    this.restartKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+  }
+
+  private handleFlowInput(): boolean {
+    if (this.gameState.is("starting")) {
+      const startPressed =
+        (this.startKey && Phaser.Input.Keyboard.JustDown(this.startKey)) ||
+        (this.startAltKey && Phaser.Input.Keyboard.JustDown(this.startAltKey));
+      if (startPressed) {
+        this.setGameState("playing");
+        return true;
+      }
+    }
+
+    if (this.restartKey && Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+      this.restartLevel();
+      return true;
+    }
+
+    return false;
+  }
+
+  private restartLevel(): void {
+    if (this.gameState.is("restarting")) return;
+
+    this.setGameState("restarting");
+    this.stopCombatActors();
+
+    this.time.delayedCall(100, () => {
+      if (this.scene.isActive("UIScene")) this.scene.stop("UIScene");
+      this.scene.restart();
+    });
   }
 
   private stopCombatActors(): void {

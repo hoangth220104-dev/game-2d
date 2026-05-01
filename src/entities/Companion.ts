@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { COMPANION_CONFIG } from "../data/companionConfig";
 import { nextCompanionState, type CompanionState } from "../ai/companionStates";
 import { getCombatData, setCombatData } from "../systems/DamageSystem";
+import { SFXHooks } from "../systems/SFXHooks";
 import type { ActorFaction } from "./types";
 import type { Player } from "./Player";
 
@@ -218,6 +219,7 @@ export class Companion extends Phaser.Physics.Arcade.Sprite {
     this.state = "downed";
     this.setVelocity(0, 0);
     this.deactivateMeleeHitbox();
+    SFXHooks.play("companion-death");
     this.emit("companion-died");
   }
 }

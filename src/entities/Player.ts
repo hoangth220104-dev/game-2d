@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { FACING_VECTORS, PLAYER_CONFIG, type Facing } from "../data/playerConfig";
+import { SFXHooks } from "../systems/SFXHooks";
 import { Projectile } from "./Projectile";
 import type { ActorFaction } from "./types";
 
@@ -144,6 +145,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.dodgeUntil = time + PLAYER_CONFIG.dodgeDurationMs;
       this.dodgeReadyAt = time + PLAYER_CONFIG.dodgeCooldownMs;
       this.invulnerableUntil = Math.max(this.invulnerableUntil, this.dodgeUntil);
+      SFXHooks.play("dodge");
       this.setAlpha(0.6);
       this.scene.time.delayedCall(PLAYER_CONFIG.dodgeDurationMs, () => {
         if (!this.isDead) this.setAlpha(1);
@@ -166,6 +168,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.meleeReadyAt = time + PLAYER_CONFIG.meleeCooldownMs;
     this.meleeActiveUntil = time + PLAYER_CONFIG.meleeActiveMs;
     this.meleeAttackId += 1;
+    SFXHooks.play("melee-swing");
 
     const meleeBody = this.meleeHitbox.body as Phaser.Physics.Arcade.Body;
     meleeBody.setEnable(true);
@@ -194,6 +197,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     const proj = this.projectiles.get(this.x, this.y, "projectile-placeholder") as Projectile | null;
     if (!proj) return;
+    SFXHooks.play("ranged-fire");
 
     const facingVec = FACING_VECTORS[this.facing];
     proj.fire({
@@ -233,6 +237,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.hp = Math.max(0, this.hp - amount);
     this.invulnerableUntil = now + PLAYER_CONFIG.invulnerabilityMs;
+    SFXHooks.play("player-hit");
     this.flashHit();
 
     if (this.hp <= 0) {
@@ -275,5 +280,33 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   getMeleeAttackId(): number {
     return this.meleeAttackId;
+  }
+
+  isDodgeReady(time: number): boolean {
+    return time >= this.dodgeReadyAt;
+  }
+
+  isRangedReady(time: number): boolean {
+    return time >= this.rangedReadyAt;
+  }
+
+  isDodging(time: number): boolean {
+    return time < this.dodgeUntil;
+  }
+
+  getHpFraction(): number {
+    return this.hp / PLAYER_CONFIG.maxHp;
+  }
+
+  getDodgeCooldownFraction(time: number): number {
+    if (time >= this.dodgeReadyAt) return 1;
+    const elapsed = PLAYER_CONFIG.dodgeCooldownMs - (this.dodgeReadyAt - time);
+    return Math.max(0, Math.min(1, elapsed / PLAYER_CONFIG.dodgeCooldownMs));
+  }
+
+  getRangedCooldownFraction(time: number): number {
+    if (time >= this.rangedReadyAt) return 1;
+    const elapsed = PLAYER_CONFIG.rangedCooldownMs - (this.rangedReadyAt - time);
+    return Math.max(0, Math.min(1, elapsed / PLAYER_CONFIG.rangedCooldownMs));
   }
 }

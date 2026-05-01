@@ -22,6 +22,7 @@ export class PreloadScene extends Phaser.Scene {
     this.createSolidTexture("decor-fence-v", 8, 8, 0x8a6a3a);
     this.createSolidTexture("decor-water", 8, 8, 0x2c6f9b);
     this.createHealthPickupTexture("pickup-health");
+    this.createLootPickupTexture("pickup-loot");
   }
 
   create(): void {
@@ -101,6 +102,20 @@ export class PreloadScene extends Phaser.Scene {
     g.lineStyle(1, 0x0f1512, 0.6);
     g.strokeRect(0.5, 0.5, w - 1, h - 1);
     g.generateTexture(key, w, h);
+    g.destroy();
+  }
+
+  private createLootPickupTexture(key: string): void {
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0xffd23f, 1);
+    g.fillRect(2, 4, 12, 8);
+    g.fillStyle(0xb8861a, 1);
+    g.fillRect(2, 4, 12, 2);
+    g.fillStyle(0xfff2a8, 1);
+    g.fillRect(7, 6, 2, 4);
+    g.lineStyle(1, 0x4a3a14, 1);
+    g.strokeRect(2.5, 4.5, 11, 7);
+    g.generateTexture(key, 16, 16);
     g.destroy();
   }
 

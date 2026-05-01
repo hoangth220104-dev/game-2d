@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { nextEnemyState, type EnemyState } from "../ai/enemyStates";
 import type { EnemyVariantConfig } from "../data/enemyConfig";
 import { getCombatData, setCombatData } from "../systems/DamageSystem";
+import { SFXHooks } from "../systems/SFXHooks";
 import { Projectile } from "./Projectile";
 import type { ActorFaction } from "./types";
 
@@ -248,6 +249,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const sp = this.cfg.special;
     if (!sp) return;
     this.nextSpecialAt = time + sp.cooldownMs;
+    SFXHooks.play("boss-special");
 
     const dx = target.x - this.x;
     const dy = target.y - this.y;
