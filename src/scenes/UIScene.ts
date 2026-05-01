@@ -34,8 +34,8 @@ const COL = {
 } as const;
 
 /* ── bar dimensions ─────────────────────────────────────────────── */
-const PLAYER_BAR = { x: 4, y: 4, w: 60, h: 6 };
-const COMP_BAR = { x: 4, y: 14, w: 44, h: 4 };
+const PLAYER_BAR = { x: 14, y: 4, w: 60, h: 6 };
+const COMP_BAR = { x: 14, y: 14, w: 44, h: 4 };
 const BOSS_BAR = { w: 100, h: 6 };
 const CD_BOX = { size: 8, gap: 3, y: 24 };
 
@@ -126,6 +126,8 @@ export class UIScene extends Phaser.Scene {
   private buildPlayerHpBar(): void {
     const { x, y, w, h } = PLAYER_BAR;
 
+    this.add.image(4, y - 1, "icon-heart").setOrigin(0, 0);
+
     this.add.rectangle(x, y, w, h, COL.barBg)
       .setOrigin(0, 0).setStrokeStyle(1, COL.panelBorder);
 
@@ -152,11 +154,9 @@ export class UIScene extends Phaser.Scene {
   private buildCompanionHpBar(): void {
     const { x, y, w, h } = COMP_BAR;
 
-    this.add.text(x, y - 1, "Ally", {
-      fontSize: "6px", fontFamily: "monospace", color: COL.textDim
-    });
+    this.add.image(4, y - 1, "icon-shield").setOrigin(0, 0);
 
-    const barX = x + 18;
+    const barX = x;
     this.add.rectangle(barX, y, w, h, COL.barBg)
       .setOrigin(0, 0).setStrokeStyle(1, COL.panelBorder);
 
@@ -258,18 +258,20 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0, 0).setStrokeStyle(1, COL.panelBorder);
     this.dodgeFill = this.add.rectangle(baseX + 1, y + 1, s - 2, s - 2, COL.cooldownReady)
       .setOrigin(0, 0);
-    this.add.text(baseX + s + 2, y, "SPC", {
-      fontSize: "6px", fontFamily: "monospace", color: COL.textDim
+    this.add.image(baseX + s + 2, y, "icon-boot").setOrigin(0, 0);
+    this.add.text(baseX + s + 11, y + 1, "SPC", {
+      fontSize: "5px", fontFamily: "monospace", color: COL.textDim
     });
 
     /* Ranged/Special indicator */
-    const rx = baseX + s + 22;
+    const rx = baseX + s + 28;
     this.add.rectangle(rx, y, s, s, COL.cooldownEmpty)
       .setOrigin(0, 0).setStrokeStyle(1, COL.panelBorder);
     this.rangedFill = this.add.rectangle(rx + 1, y + 1, s - 2, s - 2, COL.cooldownReady)
       .setOrigin(0, 0);
-    this.add.text(rx + s + 2, y, "K", {
-      fontSize: "6px", fontFamily: "monospace", color: COL.textDim
+    this.add.image(rx + s + 2, y, "icon-arrow").setOrigin(0, 0);
+    this.add.text(rx + s + 11, y + 1, "K", {
+      fontSize: "5px", fontFamily: "monospace", color: COL.textDim
     });
   }
 

@@ -55,7 +55,7 @@ export interface EnemyVariantConfig {
 
 export const SLOW_MELEE: EnemyVariantConfig = {
   id: "slow-melee",
-  spriteKey: "enemy-placeholder",
+  spriteKey: "enemy-slow",
   faction: "enemy",
   maxHp: 45,
   moveSpeed: 55,
@@ -66,13 +66,12 @@ export const SLOW_MELEE: EnemyVariantConfig = {
   patrolRadius: 18,
   patrolWaitMs: 1500,
   body: { width: 12, height: 12, offsetX: 2, offsetY: 4 },
-  tint: 0xc23b3b,
   melee: { damage: 16, activeMs: 140, width: 18, height: 16, offset: 14 }
 };
 
 export const FAST_MELEE: EnemyVariantConfig = {
   id: "fast-melee",
-  spriteKey: "enemy-placeholder",
+  spriteKey: "enemy-fast",
   faction: "enemy",
   maxHp: 22,
   moveSpeed: 100,
@@ -83,14 +82,13 @@ export const FAST_MELEE: EnemyVariantConfig = {
   patrolRadius: 32,
   patrolWaitMs: 700,
   body: { width: 12, height: 12, offsetX: 2, offsetY: 4 },
-  tint: 0xff7a3d,
   scale: 0.85,
   melee: { damage: 8, activeMs: 100, width: 16, height: 12, offset: 12 }
 };
 
 export const RANGED_ENEMY: EnemyVariantConfig = {
   id: "ranged",
-  spriteKey: "enemy-placeholder",
+  spriteKey: "enemy-ranged",
   faction: "enemy",
   maxHp: 18,
   moveSpeed: 70,
@@ -101,7 +99,6 @@ export const RANGED_ENEMY: EnemyVariantConfig = {
   patrolRadius: 14,
   patrolWaitMs: 1600,
   body: { width: 12, height: 12, offsetX: 2, offsetY: 4 },
-  tint: 0xc56dff,
   ranged: {
     projectileDamage: 9,
     projectileSpeed: 130,
@@ -113,7 +110,7 @@ export const RANGED_ENEMY: EnemyVariantConfig = {
 
 export const MINI_BOSS: EnemyVariantConfig = {
   id: "mini-boss",
-  spriteKey: "enemy-placeholder",
+  spriteKey: "enemy-boss",
   faction: "enemy",
   maxHp: 160,
   moveSpeed: 60,
@@ -124,7 +121,6 @@ export const MINI_BOSS: EnemyVariantConfig = {
   patrolRadius: 0,
   patrolWaitMs: 0,
   body: { width: 14, height: 14, offsetX: 1, offsetY: 3 },
-  tint: 0xffce4d,
   scale: 1.4,
   melee: { damage: 18, activeMs: 160, width: 24, height: 20, offset: 16 },
   special: {

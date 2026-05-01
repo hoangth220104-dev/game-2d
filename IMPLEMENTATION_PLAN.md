@@ -453,6 +453,34 @@ Acceptance criteria:
 - Sprite replacement can happen without rewriting entity logic.
 - Pixel art remains crisp with no smoothing.
 
+Implementation log:
+
+- Completed `P8-T1` Map/Content Agent: extended the procedural tileset in `PreloadScene.preload`. Existing `tile-grass` / `tile-dirt` are joined by `tile-stone` (gray with darker flecks for the boss-arena floor / future stone paths), `tile-sand` (warm tan for beach/desert variations), and `tile-grass-flower` (grass base with a single pink flower pixel for organic variation). All tiles are 16x16 to match the existing `MAP_DATA.tileSize` so they drop into `MapLoader`'s `TileSprite` calls without geometry changes.
+- Completed `P8-T2` Map/Content Agent: rewrote `player-placeholder` from a flat blue square into a recognizable 16x16 character silhouette — blue tunic, skin-tone face with a brown hair band, dark belt, and two boot pixels. Outline preserved so it stays readable against grass/dirt backgrounds. Texture key is unchanged so `Player.ts` (and any cached references) continues to work without edits — meets the acceptance rule "Sprite replacement can happen without rewriting entity logic."
+- Completed `P8-T3` Map/Content Agent: rewrote `companion-placeholder` with a robed mage silhouette — gold robe, hood band, brown staff with a green orb tip on the right. Slimmer body shape than the player sprite so the two are instantly distinguishable in the field. Same texture key, same 16x16 dimensions — no entity-side change needed.
+- Completed `P8-T4` Map/Content Agent: each enemy variant now ships its own placeholder texture, decoupling visual identity from `tint`/`scale` tricks:
+  - `enemy-slow` — chunky armored brute (deep red, light teeth band, glowing eyes)
+  - `enemy-fast` — small wiry imp (orange, pointed ears, claws)
+  - `enemy-ranged` — robed caster (purple, single glowing eye, staff with lavender orb)
+  - `enemy-boss` — 18x18 imposing frame (gold-and-bronze, white horns, red eyes, decorative chest plate) drawn slightly larger so it dominates at the same `cfg.scale` 1.4
+  - `enemyConfig.ts` updated: `SLOW_MELEE.spriteKey = "enemy-slow"`, `FAST_MELEE.spriteKey = "enemy-fast"`, `RANGED_ENEMY.spriteKey = "enemy-ranged"`, `MINI_BOSS.spriteKey = "enemy-boss"`. Removed the now-redundant `tint` overrides on all four variants (the sprite already encodes the color identity); kept the `scale` overrides since they affect physics-feel, not just visuals.
+- The legacy `enemy-placeholder` texture remains in the preload pipeline as a fallback in case any future code/data references it before being migrated, and it's the texture the QA checklist's "default red box" baseline maps to.
+- Completed `P8-T5` UI/Polish Agent: added a six-icon UI sprite set in `PreloadScene` — `icon-heart` (HP), `icon-shield` (ally), `icon-boot` (dodge), `icon-arrow` (ranged), `icon-sword` (melee, available for Phase 9 use), `icon-skull` (defeated, available for Phase 9 use). All are 8x8 to fit between HUD elements at 1× without overpowering the bar layout.
+- Wired icons into the HUD: `UIScene.buildPlayerHpBar` now places `icon-heart` to the left of the HP bar (PLAYER_BAR.x bumped from 4 → 14 to make space — bar geometry otherwise unchanged); `buildCompanionHpBar` places `icon-shield` left of the ally bar (COMP_BAR.x same shift); `buildCooldownIndicators` replaces the bare "SPC"/"K" text labels with `icon-boot` + "SPC" and `icon-arrow` + "K" pairs. Spacing between the dodge and ranged blocks was widened by 6 px to fit the icon-and-label combo cleanly.
+- All textures are still procedural via `make.graphics().generateTexture(...)`, no asset files yet — keeps `npm run build` self-contained and lets future art swaps drop into the same texture keys without modifying entity, scene, or HUD code. Preserves "Pixel art remains crisp with no smoothing" — Phaser's `roundPixels` (set in `CombatScene.create`) plus the project's `pixelArt: true` game config are unchanged.
+- Verification: `npm run typecheck` passes.
+- Verification: `npm run build` passes.
+
+Notes for Lead/Codex before `P8-T6` (asset requirements doc):
+- All gameplay-relevant texture keys, current dimensions, and the entity/system that consumes them:
+  - Characters (16x16, body 12x12 +offset): `player-placeholder` (Player), `companion-placeholder` (Companion)
+  - Enemies (16x16 except boss 18x18): `enemy-slow`, `enemy-fast`, `enemy-ranged`, `enemy-boss` — all consumed by `Enemy(scene, x, y, cfg)` via `cfg.spriteKey`
+  - Tiles (16x16): `tile-grass`, `tile-dirt`, `tile-stone`, `tile-sand`, `tile-grass-flower` — consumed by `MapLoader` as `TileSprite` background and path patches
+  - Decor (variable sizes): `decor-tree` 18x22, `decor-rock` 16x14, `decor-fence-h`/`decor-fence-v` 8x8, `decor-water` 8x8 — consumed by `MapLoader` static-body decor placements with `setDisplaySize`
+  - Pickups: `pickup-health` 12x12, `pickup-loot` 16x16, `pickup-placeholder` 8x8 (legacy), `projectile-placeholder` 8x8
+  - UI icons (8x8): `icon-heart`, `icon-shield`, `icon-boot`, `icon-arrow`, `icon-sword`, `icon-skull`
+- When real art lands, the plan's Asset defaults (32x32 character frames, animations: down/up/left/right × idle/walk/attack/hurt/death) will require Phaser texture-atlas / spritesheet loading instead of `generateTexture`, plus animation key registration. Entity classes do not currently call `play("...")`, so adding animations is purely additive — no entity refactor needed for the swap, only `Player` / `Companion` / `Enemy` `update` methods will need to map facing + state → animation key.
+
 ## Phase 9: Testing and Stabilization
 
 Goal: make the prototype stable enough for handoff and iteration.
